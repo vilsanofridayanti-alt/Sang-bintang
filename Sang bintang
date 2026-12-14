@@ -1,0 +1,923 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define MAX 100
+#define MAX_TRANSAKSI 1000
+#define MAX_PENGELUARAN 1000
+
+/* =====================================================
+   SECTION 1 - STRUKTUR DATA DAN VARIABEL GLOBAL
+   ===================================================== */
+
+typedef struct {
+    int kode;
+    char nama[100];
+    int stok;
+    double hargaJual;
+    double hargaModal;
+    int terjual;
+} Produk;
+
+typedef struct {
+    int id;
+    char nama[100];
+    char noHP[20];
+    char alamat[150];
+} Pelanggan;
+
+typedef struct {
+    int id;
+    char nama[100];
+    char jabatan[50];
+    double gaji;
+} Karyawan;
+
+typedef struct {
+    int kodeProduk;
+    char namaProduk[100];
+    char namaPelanggan[100];
+    int jumlah;
+    double pendapatan;
+    double hpp;
+    char tanggal[20];
+} Transaksi;
+
+typedef struct {
+    char keterangan[100];
+    double jumlah;
+    char tanggal[20];
+} Pengeluaran;
+
+Produk barang[MAX];
+Pelanggan pelanggan[MAX];
+Karyawan karyawan[MAX];
+Transaksi transaksi[MAX_TRANSAKSI];
+Pengeluaran dataPengeluaran[MAX_PENGELUARAN];
+
+int jumlahBarang = 0;
+int jumlahPelanggan = 0;
+int jumlahKaryawan = 0;
+int jumlahTransaksi = 0;
+int jumlahPengeluaran = 0;
+
+double modal = 0;
+double kas = 0;
+double totalPenjualan = 0;
+double totalHPP = 0;
+double totalPengeluaran = 0;
+
+
+/* =====================================================
+   SECTION 2 - FUNGSI INPUT DAN BANTUAN
+   ===================================================== */
+
+void bersihkanInput(void) {
+    int c;
+    while ((c = getchar()) != '\n' && c != EOF);
+}
+
+void inputTeks(const char *pesan, char *tujuan, int ukuran) {
+    printf("%s", pesan);
+
+    if (fgets(tujuan, ukuran, stdin) != NULL) {
+        tujuan[strcspn(tujuan, "\n")] = '\0';
+    }
+}
+
+int inputInt(const char *pesan) {
+    char buffer[100];
+    int nilai;
+    char *akhir;
+
+    while (1) {
+        printf("%s", pesan);
+
+        if (fgets(buffer, sizeof(buffer), stdin) == NULL)
+            return 0;
+
+        nilai = (int)strtol(buffer, &akhir, 10);
+
+        if (akhir != buffer &&
+            (*akhir == '\n' || *akhir == '\0'))
+            return nilai;
+
+        printf("Input harus berupa angka!\n");
+    }
+}
+
+double inputUang(const char *pesan) {
+    char buffer[100];
+    double nilai;
+    char *akhir;
+
+    while (1) {
+        printf("%s", pesan);
+
+        if (fgets(buffer, sizeof(buffer), stdin) == NULL)
+            return 0;
+
+        nilai = strtod(buffer, &akhir);
+
+        if (akhir != buffer &&
+            (*akhir == '\n' || *akhir == '\0') &&
+            nilai >= 0)
+            return nilai;
+
+        printf("Masukkan angka yang valid!\n");
+    }
+}
+
+void tanggalSekarang(char *hasil) {
+    time_t sekarang = time(NULL);
+    struct tm *waktu = localtime(&sekarang);
+
+    if (waktu != NULL)
+        strftime(hasil, 20, "%d-%m-%Y", waktu);
+    else
+        strcpy(hasil, "00-00-0000");
+}
+
+void garis(void) {
+    printf("====================================================\n");
+}
+
+
+/* =====================================================
+   SECTION 3 - PENYIMPANAN DAN PEMUATAN DATA
+   ===================================================== */
+
+void simpanArray(const char *namaFile, const void *data,
+                 size_t ukuranData, int jumlah) {
+    FILE *file = fopen(namaFile, "wb");
+
+    if (file == NULL) {
+        printf("Gagal menyimpan %s\n", namaFile);
+        return;
+    }
+
+    fwrite(&jumlah, sizeof(int), 1, file);
+
+    if (jumlah > 0)
+        fwrite(data, ukuranData, jumlah, file);
+
+    fclose(file);
+}
+
+void muatArray(const char *namaFile, void *data,
+               size_t ukuranData, int *jumlah, int kapasitas) {
+    FILE *file = fopen(namaFile, "rb");
+
+    if (file == NULL) {
+        *jumlah = 0;
+        return;
+    }
+
+    int banyak = 0;
+
+    if (fread(&banyak, sizeof(int), 1, file) != 1) {
+        *jumlah = 0;
+        fclose(file);
+        return;
+    }
+
+    if (banyak < 0)
+        banyak = 0;
+
+    if (banyak > kapasitas)
+        banyak = kapasitas;
+
+    *jumlah = (int)fread(data, ukuranData, banyak, file);
+
+    fclose(file);
+}
+
+void simpanKeuangan(void) {
+    FILE *file = fopen("keuangan.dat", "wb");
+
+    if (file == NULL)
+        return;
+
+    fwrite(&modal, sizeof(double), 1, file);
+    fwrite(&kas, sizeof(double), 1, file);
+    fwrite(&totalPenjualan, sizeof(double), 1, file);
+    fwrite(&totalHPP, sizeof(double), 1, file);
+    fwrite(&totalPengeluaran, sizeof(double), 1, file);
+
+    fclose(file);
+}
+
+void muatKeuangan(void) {
+    FILE *file = fopen("keuangan.dat", "rb");
+
+    if (file == NULL)
+        return;
+
+    fread(&modal, sizeof(double), 1, file);
+    fread(&kas, sizeof(double), 1, file);
+    fread(&totalPenjualan, sizeof(double), 1, file);
+    fread(&totalHPP, sizeof(double), 1, file);
+    fread(&totalPengeluaran, sizeof(double), 1, file);
+
+    fclose(file);
+}
+
+void simpanSemua(void) {
+    simpanArray("produk.dat", barang, sizeof(Produk), jumlahBarang);
+    simpanArray("pelanggan.dat", pelanggan, sizeof(Pelanggan), jumlahPelanggan);
+    simpanArray("karyawan.dat", karyawan, sizeof(Karyawan), jumlahKaryawan);
+    simpanArray("transaksi.dat", transaksi, sizeof(Transaksi), jumlahTransaksi);
+    simpanArray("pengeluaran.dat", dataPengeluaran,
+                sizeof(Pengeluaran), jumlahPengeluaran);
+
+    simpanKeuangan();
+}
+
+void muatSemua(void) {
+    muatArray("produk.dat", barang, sizeof(Produk),
+              &jumlahBarang, MAX);
+
+    muatArray("pelanggan.dat", pelanggan, sizeof(Pelanggan),
+              &jumlahPelanggan, MAX);
+
+    muatArray("karyawan.dat", karyawan, sizeof(Karyawan),
+              &jumlahKaryawan, MAX);
+
+    muatArray("transaksi.dat", transaksi, sizeof(Transaksi),
+              &jumlahTransaksi, MAX_TRANSAKSI);
+
+    muatArray("pengeluaran.dat", dataPengeluaran,
+              sizeof(Pengeluaran), &jumlahPengeluaran,
+              MAX_PENGELUARAN);
+
+    muatKeuangan();
+}
+
+
+/* =====================================================
+   SECTION 4 - FUNGSI PENCARIAN
+   ===================================================== */
+
+int cariBarang(int kode) {
+    for (int i = 0; i < jumlahBarang; i++) {
+        if (barang[i].kode == kode)
+            return i;
+    }
+
+    return -1;
+}
+
+int cariPelanggan(int id) {
+    for (int i = 0; i < jumlahPelanggan; i++) {
+        if (pelanggan[i].id == id)
+            return i;
+    }
+
+    return -1;
+}
+
+
+/* =====================================================
+   SECTION 5 - MENAMBAH PRODUK
+   ===================================================== */
+
+void tambahBarang(void) {
+    if (jumlahBarang >= MAX) {
+        printf("Kapasitas produk sudah penuh!\n");
+        return;
+    }
+
+    Produk baru;
+
+    garis();
+    printf("              TAMBAH PRODUK\n");
+    garis();
+
+    baru.kode = jumlahBarang + 1;
+    printf("Kode produk : %d\n", baru.kode);
+
+    inputTeks("Nama produk : ", baru.nama, sizeof(baru.nama));
+
+    baru.stok = inputInt("Stok awal : ");
+
+    if (baru.stok < 0) {
+        printf("Stok tidak boleh negatif!\n");
+        return;
+    }
+
+    baru.hargaModal = inputUang("Harga modal per produk : ");
+    baru.hargaJual = inputUang("Harga jual per produk : ");
+    baru.terjual = 0;
+
+    double biayaAwal = baru.stok * baru.hargaModal;
+
+    if (biayaAwal > kas) {
+        printf("Kas tidak mencukupi!\n");
+        return;
+    }
+
+    kas -= biayaAwal;
+
+    barang[jumlahBarang] = baru;
+    jumlahBarang++;
+
+    simpanSemua();
+
+    printf("Produk berhasil ditambahkan!\n");
+}
+
+
+/* =====================================================
+   SECTION 6 - MELIHAT STOK BARANG
+   ===================================================== */
+
+void lihatStok(void) {
+    garis();
+    printf("                  DAFTAR STOK\n");
+    garis();
+
+    if (jumlahBarang == 0) {
+        printf("Belum ada produk.\n");
+        return;
+    }
+
+    printf("%-6s %-22s %-8s %-15s %-15s\n",
+           "Kode", "Nama", "Stok", "Harga Modal", "Harga Jual");
+
+    for (int i = 0; i < jumlahBarang; i++) {
+        printf("%-6d %-22s %-8d Rp%-13.0f Rp%-13.0f\n",
+               barang[i].kode,
+               barang[i].nama,
+               barang[i].stok,
+               barang[i].hargaModal,
+               barang[i].hargaJual);
+    }
+
+    garis();
+}
+
+
+/* =====================================================
+   SECTION 7 - BARANG MASUK
+   ===================================================== */
+
+void barangMasuk(void) {
+    int kode = inputInt("Masukkan kode produk: ");
+    int index = cariBarang(kode);
+
+    if (index == -1) {
+        printf("Produk tidak ditemukan!\n");
+        return;
+    }
+
+    int jumlah = inputInt("Jumlah barang masuk: ");
+
+    if (jumlah <= 0) {
+        printf("Jumlah harus lebih dari nol!\n");
+        return;
+    }
+
+    double biaya = jumlah * barang[index].hargaModal;
+
+    printf("Total biaya pembelian: Rp%.2f\n", biaya);
+
+    if (biaya > kas) {
+        printf("Kas tidak mencukupi!\n");
+        return;
+    }
+
+    barang[index].stok += jumlah;
+    kas -= biaya;
+
+    simpanSemua();
+
+    printf("Barang masuk berhasil dicatat!\n");
+}
+
+
+/* =====================================================
+   SECTION 8 - MANAJEMEN PELANGGAN
+   ===================================================== */
+
+void tambahPelanggan(void) {
+    if (jumlahPelanggan >= MAX) {
+        printf("Data pelanggan sudah penuh!\n");
+        return;
+    }
+
+    Pelanggan baru;
+
+    baru.id = jumlahPelanggan + 1;
+
+    garis();
+    printf("              TAMBAH PELANGGAN\n");
+    garis();
+
+    printf("ID pelanggan : %d\n", baru.id);
+
+    inputTeks("Nama pelanggan : ", baru.nama, sizeof(baru.nama));
+    inputTeks("Nomor HP : ", baru.noHP, sizeof(baru.noHP));
+    inputTeks("Alamat : ", baru.alamat, sizeof(baru.alamat));
+
+    pelanggan[jumlahPelanggan] = baru;
+    jumlahPelanggan++;
+
+    simpanSemua();
+
+    printf("Pelanggan berhasil ditambahkan!\n");
+}
+
+void lihatPelanggan(void) {
+    garis();
+    printf("                DAFTAR PELANGGAN\n");
+    garis();
+
+    if (jumlahPelanggan == 0) {
+        printf("Belum ada pelanggan.\n");
+        return;
+    }
+
+    for (int i = 0; i < jumlahPelanggan; i++) {
+        printf("ID : %d\n", pelanggan[i].id);
+        printf("Nama : %s\n", pelanggan[i].nama);
+        printf("No. HP : %s\n", pelanggan[i].noHP);
+        printf("Alamat : %s\n", pelanggan[i].alamat);
+        garis();
+    }
+}
+
+
+/* =====================================================
+   SECTION 9 - TRANSAKSI PENJUALAN
+   ===================================================== */
+
+void penjualan(void) {
+    if (jumlahTransaksi >= MAX_TRANSAKSI) {
+        printf("Kapasitas transaksi sudah penuh!\n");
+        return;
+    }
+
+    int kode = inputInt("Masukkan kode produk: ");
+    int index = cariBarang(kode);
+
+    if (index == -1) {
+        printf("Produk tidak ditemukan!\n");
+        return;
+    }
+
+    int jumlah = inputInt("Jumlah yang dibeli: ");
+
+    if (jumlah <= 0 || jumlah > barang[index].stok) {
+        printf("Jumlah tidak valid atau stok tidak mencukupi!\n");
+        return;
+    }
+
+    char namaPembeli[100];
+
+    inputTeks("Nama pelanggan: ", namaPembeli,
+              sizeof(namaPembeli));
+
+    double pendapatan = jumlah * barang[index].hargaJual;
+    double hpp = jumlah * barang[index].hargaModal;
+
+    barang[index].stok -= jumlah;
+    barang[index].terjual += jumlah;
+
+    kas += pendapatan;
+    totalPenjualan += pendapatan;
+    totalHPP += hpp;
+
+    Transaksi baru;
+
+    baru.kodeProduk = barang[index].kode;
+    strcpy(baru.namaProduk, barang[index].nama);
+    strcpy(baru.namaPelanggan, namaPembeli);
+    baru.jumlah = jumlah;
+    baru.pendapatan = pendapatan;
+    baru.hpp = hpp;
+
+    tanggalSekarang(baru.tanggal);
+
+    transaksi[jumlahTransaksi] = baru;
+    jumlahTransaksi++;
+
+    simpanSemua();
+
+    garis();
+    printf("              STRUK PENJUALAN\n");
+    garis();
+
+    printf("Produk : %s\n", baru.namaProduk);
+    printf("Pelanggan : %s\n", baru.namaPelanggan);
+    printf("Jumlah : %d\n", jumlah);
+    printf("Total bayar : Rp%.2f\n", pendapatan);
+    printf("Tanggal : %s\n", baru.tanggal);
+
+    garis();
+    printf("Penjualan berhasil dicatat!\n");
+}
+
+
+/* =====================================================
+   SECTION 10 - MANAJEMEN KARYAWAN
+   ===================================================== */
+
+void tambahKaryawan(void) {
+    if (jumlahKaryawan >= MAX) {
+        printf("Data karyawan sudah penuh!\n");
+        return;
+    }
+
+    Karyawan baru;
+
+    baru.id = jumlahKaryawan + 1;
+
+    garis();
+    printf("               TAMBAH KARYAWAN\n");
+    garis();
+
+    printf("ID karyawan : %d\n", baru.id);
+
+    inputTeks("Nama karyawan : ", baru.nama, sizeof(baru.nama));
+    inputTeks("Jabatan : ", baru.jabatan, sizeof(baru.jabatan));
+
+    baru.gaji = inputUang("Gaji karyawan : ");
+
+    karyawan[jumlahKaryawan] = baru;
+    jumlahKaryawan++;
+
+    simpanSemua();
+
+    printf("Karyawan berhasil ditambahkan!\n");
+}
+
+void lihatKaryawan(void) {
+    garis();
+    printf("                 DAFTAR KARYAWAN\n");
+    garis();
+
+    if (jumlahKaryawan == 0) {
+        printf("Belum ada data karyawan.\n");
+        return;
+    }
+
+    for (int i = 0; i < jumlahKaryawan; i++) {
+        printf("ID : %d\n", karyawan[i].id);
+        printf("Nama : %s\n", karyawan[i].nama);
+        printf("Jabatan : %s\n", karyawan[i].jabatan);
+        printf("Gaji : Rp%.2f\n", karyawan[i].gaji);
+        garis();
+    }
+}
+
+
+/* =====================================================
+   SECTION 11 - PENCATATAN PENGELUARAN
+   ===================================================== */
+
+void pengeluaran(void) {
+    if (jumlahPengeluaran >= MAX_PENGELUARAN) {
+        printf("Kapasitas pengeluaran sudah penuh!\n");
+        return;
+    }
+
+    Pengeluaran baru;
+
+    garis();
+    printf("               TAMBAH PENGELUARAN\n");
+    garis();
+
+    inputTeks("Keterangan pengeluaran: ",
+              baru.keterangan, sizeof(baru.keterangan));
+
+    baru.jumlah = inputUang("Jumlah pengeluaran: ");
+
+    if (baru.jumlah > kas) {
+        printf("Kas tidak mencukupi!\n");
+        return;
+    }
+
+    tanggalSekarang(baru.tanggal);
+
+    dataPengeluaran[jumlahPengeluaran] = baru;
+    jumlahPengeluaran++;
+
+    kas -= baru.jumlah;
+    totalPengeluaran += baru.jumlah;
+
+    simpanSemua();
+
+    printf("Pengeluaran berhasil dicatat!\n");
+}
+
+void lihatPengeluaran(void) {
+    garis();
+    printf("              DAFTAR PENGELUARAN\n");
+    garis();
+
+    if (jumlahPengeluaran == 0) {
+        printf("Belum ada pengeluaran.\n");
+        return;
+    }
+
+    for (int i = 0; i < jumlahPengeluaran; i++) {
+        printf("Keterangan : %s\n",
+               dataPengeluaran[i].keterangan);
+        printf("Jumlah : Rp%.2f\n",
+               dataPengeluaran[i].jumlah);
+        printf("Tanggal : %s\n",
+               dataPengeluaran[i].tanggal);
+        garis();
+    }
+}
+
+
+/* =====================================================
+   SECTION 12 - NILAI PERSEDIAAN
+   ===================================================== */
+
+double nilaiStok(void) {
+    double total = 0;
+
+    for (int i = 0; i < jumlahBarang; i++) {
+        total += barang[i].stok * barang[i].hargaModal;
+    }
+
+    return total;
+}
+
+
+/* =====================================================
+   SECTION 13 - LAPORAN KEUANGAN
+   ===================================================== */
+
+void laporanKeuangan(void) {
+    double laba = totalPenjualan - totalHPP - totalPengeluaran;
+
+    garis();
+    printf("               LAPORAN KEUANGAN\n");
+    garis();
+
+    printf("Modal awal : Rp%.2f\n", modal);
+    printf("Total penjualan : Rp%.2f\n", totalPenjualan);
+    printf("Total HPP : Rp%.2f\n", totalHPP);
+    printf("Total pengeluaran : Rp%.2f\n", totalPengeluaran);
+
+    garis();
+
+    printf("Laba/Rugi : Rp%.2f\n", laba);
+    printf("Kas saat ini : Rp%.2f\n", kas);
+    printf("Nilai persediaan : Rp%.2f\n", nilaiStok());
+
+    garis();
+}
+
+
+/* =====================================================
+   SECTION 14 - PERINGATAN STOK MENIPIS
+   ===================================================== */
+
+void peringatanStok(void) {
+    int ditemukan = 0;
+
+    garis();
+    printf("              PERINGATAN STOK MENIPIS\n");
+    garis();
+
+    for (int i = 0; i < jumlahBarang; i++) {
+        if (barang[i].stok <= 5) {
+            printf("Kode: %d | Produk: %s | Stok: %d\n",
+                   barang[i].kode,
+                   barang[i].nama,
+                   barang[i].stok);
+
+            ditemukan = 1;
+        }
+    }
+
+    if (!ditemukan)
+        printf("Tidak ada produk dengan stok menipis.\n");
+
+    garis();
+}
+
+
+/* =====================================================
+   SECTION 15 - DASHBOARD
+   ===================================================== */
+
+void dashboard(void) {
+    garis();
+    printf("                DASHBOARD SANG BINTANG\n");
+    garis();
+
+    printf("Jumlah produk : %d\n", jumlahBarang);
+    printf("Jumlah pelanggan : %d\n", jumlahPelanggan);
+    printf("Jumlah karyawan : %d\n", jumlahKaryawan);
+    printf("Jumlah transaksi : %d\n", jumlahTransaksi);
+    printf("Total penjualan : Rp%.2f\n", totalPenjualan);
+    printf("Total pengeluaran : Rp%.2f\n", totalPengeluaran);
+    printf("Kas saat ini : Rp%.2f\n", kas);
+
+    garis();
+
+    peringatanStok();
+}
+
+
+/* =====================================================
+   SECTION 16 - LAPORAN PENJUALAN BULANAN
+   ===================================================== */
+
+void laporanBulanan(void) {
+    int bulan = inputInt("Masukkan bulan (1-12): ");
+    int tahun = inputInt("Masukkan tahun (contoh 2026): ");
+
+    if (bulan < 1 || bulan > 12) {
+        printf("Bulan tidak valid!\n");
+        return;
+    }
+
+    double pendapatanBulan = 0;
+    double hppBulan = 0;
+    int jumlahTransaksiBulan = 0;
+
+    garis();
+    printf("             LAPORAN PENJUALAN BULANAN\n");
+    garis();
+
+    for (int i = 0; i < jumlahTransaksi; i++) {
+        int tanggal, bulanData, tahunData;
+
+        if (sscanf(transaksi[i].tanggal, "%d-%d-%d",
+                   &tanggal, &bulanData, &tahunData) == 3) {
+
+            if (bulanData == bulan && tahunData == tahun) {
+                printf("Tanggal : %s\n", transaksi[i].tanggal);
+                printf("Produk : %s\n", transaksi[i].namaProduk);
+                printf("Pelanggan : %s\n",
+                       transaksi[i].namaPelanggan);
+                printf("Jumlah : %d\n", transaksi[i].jumlah);
+                printf("Pendapatan : Rp%.2f\n",
+                       transaksi[i].pendapatan);
+                garis();
+
+                pendapatanBulan += transaksi[i].pendapatan;
+                hppBulan += transaksi[i].hpp;
+                jumlahTransaksiBulan++;
+            }
+        }
+    }
+
+    printf("Jumlah transaksi : %d\n", jumlahTransaksiBulan);
+    printf("Total penjualan : Rp%.2f\n", pendapatanBulan);
+    printf("Total HPP : Rp%.2f\n", hppBulan);
+    printf("Laba kotor : Rp%.2f\n", pendapatanBulan - hppBulan);
+
+    garis();
+}
+
+
+/* =====================================================
+   SECTION 17 - PRODUK TERLARIS
+   ===================================================== */
+
+void produkTerlaris(void) {
+    garis();
+    printf("                 PRODUK TERLARIS\n");
+    garis();
+
+    if (jumlahBarang == 0) {
+        printf("Belum ada produk.\n");
+        return;
+    }
+
+    int urutan[MAX];
+
+    for (int i = 0; i < jumlahBarang; i++)
+        urutan[i] = i;
+
+    for (int i = 0; i < jumlahBarang - 1; i++) {
+        for (int j = 0; j < jumlahBarang - i - 1; j++) {
+            if (barang[urutan[j]].terjual <
+                barang[urutan[j + 1]].terjual) {
+
+                int sementara = urutan[j];
+                urutan[j] = urutan[j + 1];
+                urutan[j + 1] = sementara;
+            }
+        }
+    }
+
+    for (int i = 0; i < jumlahBarang; i++) {
+        int index = urutan[i];
+
+        printf("%d. %s - Terjual: %d\n",
+               i + 1,
+               barang[index].nama,
+               barang[index].terjual);
+    }
+
+    garis();
+}
+
+
+/* =====================================================
+   SECTION 18 - MENU UTAMA
+   ===================================================== */
+
+void menuUtama(void) {
+    int pilihan;
+
+    do {
+        garis();
+        printf("             APLIKASI TOKO KOSMETIK\n");
+        printf("                  SANG BINTANG\n");
+        garis();
+
+        printf("1.  Tambah Produk\n");
+        printf("2.  Lihat Stok Produk\n");
+        printf("3.  Barang Masuk\n");
+        printf("4.  Penjualan\n");
+        printf("5.  Pengeluaran\n");
+        printf("6.  Nilai Persediaan\n");
+        printf("7.  Laporan Keuangan\n");
+        printf("8.  Tambah Pelanggan\n");
+        printf("9.  Lihat Pelanggan\n");
+        printf("10. Tambah Karyawan\n");
+        printf("11. Lihat Karyawan\n");
+        printf("12. Lihat Pengeluaran\n");
+        printf("13. Dashboard\n");
+        printf("14. Laporan Bulanan\n");
+        printf("15. Produk Terlaris\n");
+        printf("16. Peringatan Stok Menipis\n");
+        printf("0.  Keluar\n");
+
+        garis();
+
+        pilihan = inputInt("Pilih menu: ");
+
+        switch (pilihan) {
+            case 1: tambahBarang(); break;
+            case 2: lihatStok(); break;
+            case 3: barangMasuk(); break;
+            case 4: penjualan(); break;
+            case 5: pengeluaran(); break;
+
+            case 6:
+                printf("Total nilai persediaan: Rp%.2f\n",
+                       nilaiStok());
+                break;
+
+            case 7: laporanKeuangan(); break;
+            case 8: tambahPelanggan(); break;
+            case 9: lihatPelanggan(); break;
+            case 10: tambahKaryawan(); break;
+            case 11: lihatKaryawan(); break;
+            case 12: lihatPengeluaran(); break;
+            case 13: dashboard(); break;
+            case 14: laporanBulanan(); break;
+            case 15: produkTerlaris(); break;
+            case 16: peringatanStok(); break;
+
+            case 0:
+                simpanSemua();
+                printf("Data berhasil disimpan.\n");
+                printf("Terima kasih telah menggunakan SANG BINTANG!\n");
+                break;
+
+            default:
+                printf("Pilihan tidak tersedia!\n");
+        }
+
+        if (pilihan != 0) {
+            printf("\nTekan Enter untuk kembali ke menu...");
+            getchar();
+        }
+
+    } while (pilihan != 0);
+}
+
+
+/* =====================================================
+   SECTION 19 - PROGRAM UTAMA
+   ===================================================== */
+
+int main(void) {
+    muatSemua();
+
+    printf("============================================\n");
+    printf("       SELAMAT DATANG DI SANG BINTANG\n");
+    printf("============================================\n");
+
+    if (modal == 0 && jumlahBarang == 0) {
+        modal = inputUang("Masukkan modal awal toko: ");
+        kas = modal;
+        simpanSemua();
+    }
+
+    menuUtama();
+
+    return 0;
+}
